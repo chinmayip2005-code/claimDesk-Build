@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SureDrive · Customer</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="logo">SD</div>
+  <h1>SureDrive · Customer</h1>
+  <span class="tag">file &amp; track your claim</span>
+  <a href="/ops">Ops view →</a>
+</header>
+
+<div class="wrap">
+  <div class="grid2">
+    <!-- ------------------------------------------------ left: file claim -->
+    <div>
+      <div class="card">
+        <h2>1 · Your policy</h2>
+        <label for="policy">Policy</label>
+        <select id="policy"></select>
+        <div id="policySummary" class="small muted" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <h2>2 · What happened?</h2>
+        <div class="row">
+          <div>
+            <label for="type">Claim type</label>
+            <select id="type">
+              <option value="accident">Accident</option>
+              <option value="theft">Theft</option>
+              <option value="flood">Flood</option>
+              <option value="glass">Glass</option>
+            </select>
+          </div>
+          <div>
+            <label for="garage">Garage</label>
+            <select id="garage"></select>
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="incident">Incident date</label>
+            <input type="date" id="incident" value="2026-12-12">
+          </div>
+          <div>
+            <label for="reported">Reported at</label>
+            <input type="datetime-local" id="reported" value="2026-12-12T10:00">
+          </div>
+        </div>
+        <label for="desc">Description</label>
+        <textarea id="desc" rows="2" placeholder="Shortly describe the incident"></textarea>
+
+        <label>Declarations</label>
+        <div class="doc-grid">
+          <label class="doc-item"><input type="checkbox" id="lic" checked> Driver had a valid licence</label>
+          <label class="doc-item"><input type="checkbox" id="alc"> Alcohol / drugs involved</label>
+          <label class="doc-item"><input type="checkbox" id="comm"> Commercial use</label>
+          <div>
+            <select id="cause">
+              <option value="collision">Cause: collision</option>
+              <option value="fire">Cause: fire</option>
+              <option value="theft">Cause: theft</option>
+              <option value="flood">Cause: flood / natural calamity</option>
+              <option value="mechanical_breakdown">Cause: mechanical breakdown</option>
+              <option value="electrical_breakdown">Cause: electrical breakdown</option>
+              <option value="wear_and_tear">Cause: wear &amp; tear</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3 · Documents checklist</h2>
+        <div class="small muted">Bold items are required for the selected claim type.</div>
+        <div class="doc-grid" id="docs"></div>
+      </div>
+
+      <div class="card">
+        <h2>4 · Repair estimate</h2>
+        <div class="est-head" aria-hidden="true">
+          <span class="e-item">Item</span>
+          <span class="e-part">Part type</span>
+          <span class="e-amt">Amount (₹)</span>
+          <span class="e-spacer"></span>
+        </div>
+        <div id="estRows"></div>
+        <button class="ghost small" id="addLine">+ add line</button>
+        <div class="small muted" style="margin-top:8px">
+          Gross estimate: <b id="gross">₹0</b>
+        </div>
+        <div style="margin-top:14px">
+          <button id="submit">File claim</button>
+          <span class="small muted" id="submitMsg" style="margin-left:10px"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ------------------------------------------------ right: result -->
+    <div>
+      <div class="card hidden" id="resultCard">
+        <h2>Decision</h2>
+        <div id="resultBody"></div>
+      </div>
+      <div class="card hidden" id="trackCard">
+        <h2>Claim timeline &amp; messages</h2>
+        <div id="trackBody" class="small"></div>
+      </div>
+      <div class="card" id="hintCard">
+        <h2>How it works</h2>
+        <div class="small muted">
+          <p>Pick your policy, describe the incident, tick the documents you have and list the
+          repair estimate lines. The engine checks the policy rules (deductible, depreciation,
+          zero-dep usage, exclusions) and tells you immediately:</p>
+          <p>• the decision and why (which rule R1–R8 matched)<br>
+             • the estimated payout after depreciation and the ₹1,000 deductible<br>
+             • any missing documents<br>
+             • whether claiming is worth it given your no-claim bonus (NCB)</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

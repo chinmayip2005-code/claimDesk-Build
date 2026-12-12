@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+claimdesk.db
+claimdesk.db-wal
+claimdesk.db-shm

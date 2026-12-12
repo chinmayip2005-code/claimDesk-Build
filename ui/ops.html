@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SureDrive · Ops</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="logo">SD</div>
+  <h1>SureDrive · Ops</h1>
+  <span class="tag">triage queue &amp; claim detail</span>
+  <a href="/">Customer view →</a>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <h2>Triage queue</h2>
+    <div class="toolbar">
+      <div><label>Search</label><input id="fQ" placeholder="id / policy / name / reg"></div>
+      <div><label>Status</label><select id="fStatus"><option value="">any</option></select></div>
+      <div><label>Flag</label><select id="fFlag"><option value="">any</option></select></div>
+      <div><label>Sort by</label>
+        <select id="fSort">
+          <option value="claim_id">claim id</option>
+          <option value="incident_date">incident date</option>
+          <option value="reported_at">reported at</option>
+          <option value="status">status</option>
+          <option value="estimated_payable_inr">payout</option>
+        </select></div>
+      <div><label>Order</label>
+        <select id="fOrder"><option value="asc">asc</option><option value="desc">desc</option></select></div>
+      <div style="min-width:auto"><button class="ghost" id="refresh">Refresh</button></div>
+      <div style="min-width:auto"><button id="runSla">Run SLA job</button></div>
+      <div style="min-width:auto"><button class="danger" id="resetDb">Reset DB</button></div>
+    </div>
+    <div class="row" style="margin-top:8px; max-width:560px">
+      <div><label>SLA “now” (defaults to current time)</label>
+        <input type="datetime-local" id="slaNow" step="1"></div>
+      <div style="max-width:170px"><label>&nbsp;</label>
+        <button class="ghost small" id="presetNow">use 2026-12-12 18:00</button></div>
+    </div>
+    <div id="slaResult" class="hidden"></div>
+    <table style="margin-top:12px">
+      <thead><tr>
+        <th>Claim</th><th>Policy / holder</th><th>Type</th><th>Incident</th>
+        <th>Status</th><th>Flags</th><th class="num">Payout</th><th>SLA</th><th>Docs missing</th>
+      </tr></thead>
+      <tbody id="queue"></tbody>
+    </table>
+    <div class="small muted" id="queueCount" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card hidden" id="detailCard">
+    <h2>Claim detail <span id="dTitle" style="text-transform:none"></span></h2>
+    <div id="detailBody"></div>
+  </div>
+</div>
+
+<script src="/ops.js"></script>
+</body>
+</html>
