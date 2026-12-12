@@ -126,3 +126,55 @@ tr.sel td { background: var(--brand-soft); }
 .sla-CLOSED { background: #f1f5f9; color: #64748b; }
 section.block { margin-top: 16px; }
 .notif { display: inline-block; background: var(--brand-soft); color: var(--brand); border-radius: 6px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; margin: 2px 4px 2px 0; }
+
+/* ---- Ops Intelligence: risk pills, triage brief, notice draft ---- */
+.risk-HIGH { background: var(--bad-soft); color: var(--bad); }
+.risk-MEDIUM { background: var(--warn-soft); color: var(--warn); }
+.risk-LOW { background: var(--ok-soft); color: var(--ok); }
+.scorebar {
+  height: 5px; width: 58px; border-radius: 4px; background: #e8edf5;
+  overflow: hidden; margin-top: 4px;
+}
+.scorebar > i { display: block; height: 100%; border-radius: 4px; background: var(--muted); }
+.scorebar.HIGH > i { background: var(--bad); }
+.scorebar.MEDIUM > i { background: var(--warn); }
+.scorebar.LOW > i { background: var(--ok); }
+.brief {
+  border: 1px solid var(--line); border-left: 4px solid var(--brand);
+  border-radius: 10px; background: #fbfdff; padding: 14px 16px 12px;
+  margin-bottom: 18px;
+}
+.brief .brief-top {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.brief .brief-top h3 {
+  margin: 0; font-size: 14px; letter-spacing: .02em; color: var(--ink);
+  text-transform: none;
+}
+.brief h4 {
+  margin: 14px 0 6px; font-size: 11.5px; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--muted);
+}
+.brief h4:first-of-type { margin-top: 10px; }
+.brief .story { font-size: 13.5px; line-height: 1.5; }
+.brief .fact {
+  display: flex; justify-content: space-between; gap: 12px;
+  font-size: 12.5px; padding: 2.5px 0; border-bottom: 1px dotted var(--line);
+}
+.brief .fact:last-child { border-bottom: 0; }
+.brief .fact .lbl { color: var(--muted); }
+.brief .fact .pts { font-weight: 700; white-space: nowrap; }
+.brief .fact .pts.low { color: var(--muted); font-weight: 400; }
+.brief .money-line { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 3px 0; }
+.brief .money-line.total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; font-weight: 700; }
+.brief .action { font-size: 13.5px; line-height: 1.5; }
+.brief .action .step {
+  display: inline-block; background: var(--brand); color: #fff; border-radius: 6px;
+  padding: 2px 9px; font-size: 11.5px; font-weight: 700; margin-right: 8px;
+}
+.draftbox {
+  width: 100%; font-family: Consolas, "Courier New", monospace; font-size: 12.5px;
+  line-height: 1.5; white-space: pre-wrap; background: #fff; resize: vertical;
+}
+.brief .draft-actions { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }

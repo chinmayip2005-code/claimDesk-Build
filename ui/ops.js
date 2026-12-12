@@ -33,6 +33,16 @@ const slaChip = (s) => `<span class="badge sla-${esc(s)}">${esc(s)}</span>`;
 const chips = (f) => (f || []).map((x) => `<span class="chip">${esc(x)}</span>`).join("") ||
   '<span class="muted small">—</span>';
 
+/* ------------------------------------------------- risk pill (Ops Intel) */
+function riskPill(r) {
+  if (!r || r.score == null) return '<span class="muted small">—</span>';
+  const tip = `Triage risk ${r.score}/100\n` +
+    (r.factors || []).map((f) => `${f.axis}: ${f.points}/${f.max} — ${f.detail}`).join("\n") +
+    ((r.attention || []).length ? `\nRulebook triggers: ${r.attention.join("; ")}` : "");
+  return `<span class="badge risk-${esc(r.level)}" title="${esc(tip)}">${esc(r.level)} ${r.score}</span>` +
+    `<div class="scorebar ${esc(r.level)}"><i style="width:${Number(r.score) || 0}%"></i></div>`;
+}
+
 /* ---------------------------------------------------------------- queue */
 function listQuery() {
   const p = new URLSearchParams();
@@ -55,12 +65,13 @@ async function loadQueue() {
       <td>${esc(c.claim_type)}</td>
       <td>${esc(c.incident_date)}</td>
       <td>${badge(c.status)}<div class="small muted">upd ${esc(c.status_updated_at || "—")}</div></td>
+      <td>${riskPill(c.risk)}</td>
       <td>${chips(c.flags)}</td>
       <td class="num money">${inr(c.estimated_payable_inr)}</td>
       <td>${slaChip(c.sla_state)}<div class="small muted">rem ${c.reminders_sent ?? 0}</div></td>
       <td class="small">${(c.missing_documents || []).map(esc).join(", ") || "—"}</td>
     </tr>`).join("") ||
-    '<tr><td colspan="9" class="muted">No claims match the filters.</td></tr>';
+    '<tr><td colspan="10" class="muted">No claims match the filters.</td></tr>';
   $("queueCount").textContent = `${data.count} claim(s)`;
   [...$("queue").querySelectorAll("tr.click")].forEach((tr) => {
     tr.onclick = () => openDetail(tr.dataset.id);
@@ -122,12 +133,274 @@ function outboxBlock(rows) {
     || '<li class="muted">Outbox is empty.</li>'}</ul>`;
 }
 
+/* --------------------------------------------------- Ops Intel: triage brief */
+function grossEstimate(d) {
+  const b = d.breakdown || {};
+  if (b.gross_estimate_inr != null) return b.gross_estimate_inr;
+  return (d.estimate || []).reduce((s, l) => s + (parseInt(l.amount_inr, 10) || 0), 0);
+}
+
+function decisionStory(d) {
+  const b = d.breakdown || {};
+  const rule = b.matched_rule;
+  const gross = grossEstimate(d);
+  const idv = b.idv_inr ?? (d.policy || {}).idv_inr;
+  const miss = d.missing_documents || [];
+  const fl = d.flags || [];
+  if (rule === "R1") {
+    return `Policy <b>${esc(d.policy_no)}</b> was <b>not active</b> on the incident date
+      ${esc(d.incident_date)} (policy window ${esc((d.policy || {}).start_date || "?")} →
+      ${esc((d.policy || {}).end_date || "?")}). Nothing is payable under M-7; payout is set to 0.`;
+  }
+  if (rule === "R2") {
+    return `An <b>exclusion</b> under M-6 applies: ${esc((b.exclusions || []).join("; "))}.
+      Nothing is payable; payout is set to 0.`;
+  }
+  if (rule === "R3") {
+    return `Required documents are missing (<b>${miss.map(esc).join(", ") || "—"}).</b>
+      The claim is parked at DOCS_PENDING until the customer supplies them (B1 checklist).`;
+  }
+  if (rule === "R4") {
+    const why = d.claim_type === "theft" ? "the claim is a <b>theft</b>"
+      : fl.includes("TOTAL_LOSS_CANDIDATE")
+        ? `the gross estimate ${inr(gross)} exceeds 75% of the IDV (${inr(idv)}) — <b>total-loss candidate</b>`
+        : `the estimated payout exceeds ₹1,00,000 — <b>high value</b>`;
+    return `Senior review is required because ${why}. A senior adjuster must sign off (B3/R4).`;
+  }
+  if (rule === "R5") {
+    const marks = [];
+    if (fl.includes("EARLY_CLAIM")) marks.push("incident is within 15 days of policy start (EARLY_CLAIM)");
+    if (fl.includes("LATE_INTIMATION")) marks.push("reported more than 7 days after the incident (LATE_INTIMATION)");
+    if (fl.includes("DUPLICATE_SUSPECTED")) marks.push("another claim on this policy has an incident date within 3 days (DUPLICATE_SUSPECTED)");
+    return `Manual review is required: ${marks.map(esc).join("; ")}. Verify these markers before approving (B3/R5).`;
+  }
+  if (rule === "R6") {
+    return `The estimated payout (<b>${inr(d.estimated_payable_inr)}</b>) is <b>less than the no-claim
+      bonus at stake</b> (<b>${inr(b.ncb_stake_inr)}</b>). The customer should decide whether claiming
+      is worth it — if paid, their NCB drops to 0% at renewal (M-9).`;
+  }
+  if (rule === "R7") {
+    return `Straight-through approval: payout ${inr(d.estimated_payable_inr)} is ≤ ₹25,000 and the
+      garage is in network, so the claim fast-tracks (B3/R7).`;
+  }
+  if (rule === "R8") {
+    return `No special rule matched and the claim does not qualify for fast-track
+      (payout ${inr(d.estimated_payable_inr)} is above ₹25,000 or the garage is out of network),
+      so it goes to manual review (B3/R8).`;
+  }
+  // Seed claims and anything without an engine breakdown.
+  const fallback = {
+    DOCS_PENDING: `Parked at DOCS_PENDING — documents are outstanding. (Filed before this
+      system was live, so no engine rule breakdown was recorded.)`,
+    SENIOR_REVIEW: `Awaiting senior adjuster review. (Filed before this system was live.)`,
+    MANUAL_REVIEW: `Awaiting manual review. (Filed before this system was live.)`,
+    FAST_TRACK_APPROVED: `Fast-track approved for ${inr(d.approved_amount_inr)}. (Filed before
+      this system was live.)`,
+    SETTLED: `Settled — ${inr(d.approved_amount_inr)} paid. (Filed before this system was live.)`,
+    REJECTED: `Rejected. (Filed before this system was live.)`,
+  };
+  return esc(fallback[d.status] || `Status ${d.status}; no engine breakdown recorded.`);
+}
+
+function nextAction(d) {
+  const miss = d.missing_documents || [];
+  const rem = d.reminders_sent ?? 0;
+  const b = d.breakdown || {};
+  const map = {
+    DOCS_PENDING: ["REQUEST DOCS",
+      `Ask the customer for ${miss.map(esc).join(", ") || "the outstanding documents"}.
+       ${rem}/3 reminders sent — after the 3rd reminder and 15 days the SLA job auto-closes the claim (S2).`],
+    SENIOR_REVIEW: ["ESCALATE",
+      `Route to a senior adjuster${d.claim_type === "theft" ? " — verify the FIR and both keys"
+        : fl2txt(d.flags).includes("total loss") ? " — order a total-loss survey"
+        : " — validate the high exposure before approving"}.`],
+    MANUAL_REVIEW: ["VERIFY & DECIDE",
+      `Check the flagged markers (${(d.flags || []).map(esc).join(", ") || "none"}) and either
+       approve, request documents, or recommend rejection.`],
+    CUSTOMER_CONFIRMATION_PENDING: ["CALL CUSTOMER",
+      `Confirm with the customer that a payout of ${inr(d.estimated_payable_inr)} is worth losing
+       the no-claim bonus (${inr(b.ncb_stake_inr)} at stake). Record their go/no-go in the notes.`],
+    FAST_TRACK_APPROVED: ["NO ACTION",
+      `Straight-through approved for ${inr(d.approved_amount_inr ?? d.estimated_payable_inr)};
+       cashless applies at the network garage. Monitor only.`],
+    APPROVED: ["MONITOR",
+      `Approved for ${inr(d.approved_amount_inr)} — track disbursement.`],
+    SETTLED: ["CLOSED", `Payment of ${inr(d.approved_amount_inr)} recorded. Nothing pending.`],
+    REJECT_RECOMMENDED: ["CONFIRM REJECTION",
+      `A human must confirm or overturn this rejection before the customer is told (B4) —
+       no automatic message has been sent.`],
+    AUTO_CLOSED: ["REOPEN IF NEEDED",
+      `Auto-closed after repeated reminders. The customer may refile with complete documents.`],
+  };
+  const [step, text] = map[d.status] || ["REVIEW", `Status ${esc(d.status)} — decide the next step.`];
+  return `<span class="step">${esc(step)}</span><span>${text}</span>`;
+}
+
+function fl2txt(flags) {
+  return (flags || []).join(" ").toLowerCase();
+}
+
+function financialLines(d) {
+  const b = d.breakdown || {};
+  const gross = grossEstimate(d);
+  const net = d.estimated_payable_inr ?? d.approved_amount_inr;
+  const idv = b.idv_inr ?? (d.policy || {}).idv_inr;
+  const afterDep = b.lines ? b.lines.reduce((s, l) => s + (l.after_dep_inr || 0), 0) : null;
+  const depTotal = afterDep != null ? gross - afterDep : null;
+  const rows = [];
+  rows.push(["Claimed (gross estimate)", inr(gross)]);
+  if (b.theft_flat_payout) {
+    rows.push(["Theft settlement basis", `IDV ${inr(idv)} − ₹1,000 deductible (M-2)`]);
+  } else {
+    rows.push(["Depreciation applied", depTotal != null
+      ? `− ${inr(depTotal)}${b.zero_dep_waived ? " (zero-dep add-on: none)" : ""}` : "line-level data n/a"]);
+    rows.push(["Compulsory deductible", "− ₹1,000 (M-3)"]);
+  }
+  if (b.raw_payout_inr != null && b.raw_payout_inr !== net) {
+    rows.push(["Before clamp / final", `${inr(b.raw_payout_inr)} → ${inr(net)}`]);
+  }
+  if (idv != null) {
+    rows.push(["IDV cap status", `${inr(idv)}${b.clamped_to_idv ? " — <b>clamped to IDV</b>" : " — within cap"}`]);
+  }
+  if (b.zero_dep_addon) {
+    rows.push(["Zero-dep usage", `${b.approved_zero_dep_claims}/2 approved claims used${b.zero_dep_waived ? " — add-on active" : " — exhausted, depreciation applies"}`]);
+  }
+  if (b.ncb_stake_inr > 0) {
+    rows.push(["NCB at stake if paid", inr(b.ncb_stake_inr)]);
+  }
+  rows.push(["Net estimated payout", inr(net)]);
+  return rows.map(([k, v], i) =>
+    `<div class="money-line ${i === rows.length - 1 ? "total" : ""}">
+       <span class="lbl">${k}</span><span>${v}</span></div>`).join("");
+}
+
+function briefBlock(d) {
+  const r = d.risk || {};
+  const miss = d.missing_documents || [];
+  const topFactors = (r.factors || []).map((f) => `
+    <div class="fact">
+      <span class="lbl">${esc(f.axis)}: <span class="muted">${esc(f.detail)}</span></span>
+      <span class="pts ${f.points ? "" : "low"}">${f.points}/${f.max}</span>
+    </div>`).join("");
+  const blockers = [
+    miss.length ? `<span class="chip bad">missing: ${miss.map(esc).join(", ")}</span>` : "",
+    (d.flags || []).map((f) => `<span class="chip">${esc(f)}</span>`).join(""),
+  ].filter(Boolean).join(" ") || '<span class="muted">nothing blocking straight-through settlement</span>';
+  return `
+  <div class="brief" id="briefCard">
+    <div class="brief-top">
+      <h3>Adjuster Triage Brief</h3>
+      ${riskPill(r)}
+      ${badge(d.status)} ${slaChip(d.sla_state)}
+      <span class="small muted">human-in-the-loop assist · read-only</span>
+    </div>
+    <h4>Decision &amp; trigger</h4>
+    <div class="story">${decisionStory(d)}</div>
+    <h4>Financial breakdown</h4>
+    ${financialLines(d)}
+    <h4>Risk &amp; completeness</h4>
+    ${topFactors || '<div class="muted small">no risk factors recorded</div>'}
+    <div style="margin-top:6px">${blockers}</div>
+    <h4>Recommended next action</h4>
+    <div class="action">${nextAction(d)}</div>
+    <h4>Customer notice draft</h4>
+    <textarea id="nDraft" class="draftbox" rows="7"></textarea>
+    <div class="draft-actions">
+      <button class="small" id="nCopy">Copy draft</button>
+      <button class="small ghost" id="nAppend">Append to claim notes</button>
+      <span class="small muted" id="nMsg"></span>
+    </div>
+  </div>`;
+}
+
+/* -------------------------------------------------- Ops Intel: notice draft */
+function draftNotice(d) {
+  const p = d.policy || {};
+  const g = d.garage || {};
+  const who = p.holder_first_name || "Customer";
+  const vehicle = [p.make_model, p.reg_no].filter(Boolean).join(", ") || "your vehicle";
+  const head = `Dear ${who},`
+
+  const ref = `This is an update on your ${d.claim_type} claim ${d.claim_id} (policy ${d.policy_no}, ${vehicle}, incident ${d.incident_date}).`;
+  const miss = d.missing_documents || [];
+  const b = d.breakdown || {};
+  const body = [];
+  if (d.status === "DOCS_PENDING") {
+    body.push(`${ref}`);
+    body.push(`To assess your claim, we still need the following document(s): ${miss.join(", ") || "—"}.`);
+    body.push(`Please share these with our claims team at the earliest so we can proceed with your claim.`);
+  } else if (d.status === "FAST_TRACK_APPROVED") {
+    body.push(`${ref}`);
+    body.push(`Good news — your claim has been approved for ${inr(d.approved_amount_inr ?? d.estimated_payable_inr)}.`);
+    body.push(g?.network ? `As ${g.name} is a network garage, the repair can be settled cashless.`
+                         : `The amount will be reimbursed after the repair invoice is shared.`);
+  } else if (d.status === "CUSTOMER_CONFIRMATION_PENDING") {
+    body.push(`${ref}`);
+    body.push(`Based on the estimate, the claim would pay about ${inr(d.estimated_payable_inr)}.`);
+    body.push(`Please note: if this claim is paid, your no-claim bonus (currently worth about ${inr(b.ncb_stake_inr)} at renewal) drops to 0%.`);
+    body.push(`Kindly confirm whether you would like to proceed with this claim, or withdraw it to preserve your no-claim bonus.`);
+  } else if (d.status === "SENIOR_REVIEW") {
+    body.push(`${ref}`);
+    body.push(`Your claim is with our senior claims team for detailed review${d.claim_type === "theft" ? " (we will contact you about the FIR and vehicle keys)" : ""}.`);
+    body.push(`We will keep you posted on the next steps.`);
+  } else if (d.status === "MANUAL_REVIEW") {
+    body.push(`${ref}`);
+    body.push(`Your claim is under review. We may reach out if any additional information is needed.`);
+  } else if (d.status === "REJECT_RECOMMENDED") {
+    body.push(`${ref}`);
+    body.push(`We are unable to proceed with this claim at this stage because ${(b.exclusions || []).join(", ") || "the incident falls outside the policy cover"}${(d.flags || []).includes("POLICY_INACTIVE") ? " (the policy was not active on the incident date)" : ""}.`);
+    body.push(`If you believe this decision is incorrect, please contact our claims team.`);
+  } else if (d.status === "AUTO_CLOSED") {
+    body.push(`${ref}`);
+    body.push(`As the pending documents were not received despite reminders, the claim has been closed.`);
+    body.push(`If you still wish to claim, please contact us and share the pending documents.`);
+  } else {
+    body.push(`${ref}`);
+    body.push(`Current status: ${d.status}.`);
+  }
+  body.push(`— SureDrive Claims Team`);
+  return [head, "", ...body].join("\n");
+}
+
+async function copyDraft() {
+  const text = $("nDraft").value;
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    $("nDraft").focus();
+    $("nDraft").select();
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+  }
+  $("nMsg").textContent = ok ? "Copied to clipboard ✓ (nothing is sent automatically)"
+                             : "Select the text and press Ctrl+C";
+}
+
+async function appendDraft(cid) {
+  $("nMsg").textContent = "";
+  try {
+    const body = { note: "DRAFT CUSTOMER NOTICE (reviewed by ops, not auto-sent):\n" + $("nDraft").value };
+    if ($("slaNow").value) body.now = $("slaNow").value.length === 16 ? $("slaNow").value + ":00" : $("slaNow").value;
+    const detail = await api(`/api/claims/${encodeURIComponent(cid)}/status`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    renderDetail(detail);
+    await loadQueue();
+    $("nMsg").textContent = "Draft appended to claim notes ✓";
+  } catch (err) {
+    $("nMsg").textContent = err.message;
+  }
+}
+
 function renderDetail(detail) {
   $("dTitle").textContent = `— ${detail.claim_id}`;
   const p = detail.policy || {};
   const g = detail.garage || {};
   const d = detail.declarations || {};
   $("detailBody").innerHTML = `
+    ${briefBlock(detail)}
     <div class="grid2">
       <div>
         <section class="block"><h2 style="font-size:13px">Summary</h2>
@@ -173,6 +446,9 @@ function renderDetail(detail) {
       </div>
     </div>`;
   $("uSave").onclick = () => saveUpdate(detail.claim_id);
+  $("nDraft").value = draftNotice(detail);
+  $("nCopy").onclick = copyDraft;
+  $("nAppend").onclick = () => appendDraft(detail.claim_id);
   $("detailCard").classList.remove("hidden");
 }
 
@@ -256,9 +532,13 @@ async function boot() {
   for (const s of STATUSES) $("fStatus").insertAdjacentHTML("beforeend", `<option>${s}</option>`);
   for (const f of FLAGS) $("fFlag").insertAdjacentHTML("beforeend", `<option>${f}</option>`);
   localDefaultNow();
-  for (const id of ["fQ", "fStatus", "fFlag", "fSort", "fOrder", "slaNow"]) {
+  for (const id of ["fQ", "fStatus", "fFlag", "fOrder", "slaNow"]) {
     $(id).addEventListener("change", loadQueue);
   }
+  $("fSort").addEventListener("change", () => {
+    if ($("fSort").value === "risk") $("fOrder").value = "desc"; // highest risk first
+    loadQueue();
+  });
   $("fQ").addEventListener("keydown", (e) => { if (e.key === "Enter") loadQueue(); });
   $("refresh").onclick = loadQueue;
   $("runSla").onclick = runSla;

@@ -28,6 +28,7 @@
           <option value="reported_at">reported at</option>
           <option value="status">status</option>
           <option value="estimated_payable_inr">payout</option>
+          <option value="risk">risk / urgency (highest first)</option>
         </select></div>
       <div><label>Order</label>
         <select id="fOrder"><option value="asc">asc</option><option value="desc">desc</option></select></div>
@@ -45,7 +46,7 @@
     <table style="margin-top:12px">
       <thead><tr>
         <th>Claim</th><th>Policy / holder</th><th>Type</th><th>Incident</th>
-        <th>Status</th><th>Flags</th><th class="num">Payout</th><th>SLA</th><th>Docs missing</th>
+        <th>Status</th><th>Risk</th><th>Flags</th><th class="num">Payout</th><th>SLA</th><th>Docs missing</th>
       </tr></thead>
       <tbody id="queue"></tbody>
     </table>

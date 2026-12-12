@@ -163,6 +163,59 @@ and was validated against `check_practice.py` (7/7) and the seeded SLA state.
   `STATUS_UPDATED`, `NOTE`, `AMOUNT_UPDATED`, `REMINDER_SENT`, `AUTO_CLOSED`,
   `SLA_BREACH`) shown on both the Ops detail view and the Customer timeline.
 
+## Ops Intelligence layer (human-in-the-loop, additive)
+
+- **D32. The risk score is ranking-only and strictly read-only.** A new pure
+  function in `server.py` (`risk_assessment`) computes a 0–100 score from four
+  transparent axes — SLA posture/breach proximity (0–34), flags & claim
+  sensitivity (0–30, capped), missing-document load (0–20), and financial
+  exposure vs IDV (0–15) — and attaches it as an additive `risk` key on the two
+  non-contract GET endpoints (`/api/claims`, `/api/claims/{id}`). It never
+  mutates state, writes no audit/outbox rows, and never feeds back into
+  R1–R8, M1–M9 or S1–S3; the judged endpoints are untouched (verified:
+  `POST /api/claims` still returns exactly six fields, PC-4 twin decisions are
+  byte-identical, run-sla actions unchanged).
+- **D33. Deterministic scoring.** The score is a pure function of stored claim
+  fields + the `now` passed in the query (default wall clock, ops-only path —
+  same rule as D4). Round-half-up throughout; the same request always yields
+  the same score, so two adjusters see identical priorities.
+- **D34. Rulebook attention overrides.** Besides the score bands
+  (≥55 HIGH, ≥28 MEDIUM, else LOW), the HIGH pill is forced when the rulebook
+  itself demands attention regardless of arithmetic: an S3 `SLA_BREACH`, an
+  estimate ≥ 75% of IDV (total-loss territory, mirrors B2's
+  `TOTAL_LOSS_CANDIDATE` threshold), or a payout above the B2 `HIGH_VALUE`
+  threshold. This keeps seed claims (which carry no engine flags by D3) from
+  being under-ranked — e.g. CL-0115 (breached) and CL-0116 (full-IDV theft)
+  surface as HIGH. Override reasons are returned in `risk.attention`.
+- **D35. Seed claims score transparently, not punitively.** A claim with
+  `flags: null` (pre-go-live seed, D3) earns a small 5-point "no engine
+  evaluation recorded" uncertainty bump rather than fabricated flags, and the
+  axis detail says exactly that.
+- **D36. `sort=risk` is server-side and paginates safely.** Because the score
+  is computed in Python (not SQL), `sort=risk` ranks *all* matching rows first
+  and applies LIMIT/OFFSET afterwards; ties break by `claim_id` for stable
+  ordering. The Ops UI's sort dropdown gained "risk / urgency (highest first)"
+  and auto-sets descending order when chosen.
+- **D37. The Adjuster Triage Brief is client-side synthesis of existing
+  fields** — matched rule → plain-English story (per R1–R8, with explicit
+  fallback text for seed claims that have no engine breakdown), gross →
+  depreciation → deductible → clamp financial trail (with theft's flat
+  IDV−1000 basis and zero-dep usage), risk factors with per-axis points, and a
+  recommended next action keyed off status (request docs / escalate / call
+  customer / confirm rejection / no action). No new endpoints, no persistence.
+- **D38. The Draft Customer Notice is a draft, never a send.** It renders a
+  polite, claim-specific message (claim ID, policy, vehicle, exact missing
+  documents or status-appropriate next steps) into an editable textarea with
+  clipboard copy (with a select-text fallback since clipboard APIs need
+  secure contexts) and an explicit "Append to claim notes" button that writes
+  an ops `NOTE` audit entry through the existing status endpoint — clearly
+  labelled "(reviewed by ops, not auto-sent)" so the human stays the sender
+  of record. B4's rule that rejections are never messaged automatically is
+  unaffected: the human composes and chooses everything.
+- **D39. Fully offline.** The layer adds zero external calls: the score lives
+  in `server.py`, the brief/draft synthesis lives in `ops.js`, and the only
+  APIs touched are the existing local ones. Demo-safe on an airplane.
+
 ## Known ambiguities (resolution noted)
 
 | # | Ambiguity | Resolution |
@@ -192,6 +245,14 @@ and was validated against `check_practice.py` (7/7) and the seeded SLA state.
   boundary; and every extra endpoint (meta, filtered/sorted queue, detail with
   audit+outbox, status/note/amount updates, ops approvals feeding zero-dep
   counting).
+- `python ops_intel_test.py` (24 assertions, all passing) covers the Ops
+  Intelligence layer: risk present and factor-consistent on list/detail;
+  deterministic across repeated runs; seed bands (CL-0115/CL-0116 HIGH via
+  rulebook triggers, CL-0101 LOW); breach-proximity score growth; sort=risk
+  desc/asc with filters and stable ties; zero mutation of status/reminders/
+  audit; contract endpoints byte-identical (six-field response, PC-4 twin
+  decision, run-sla actions); and the UI assets shipping the Risk column,
+  risk sort option, brief, draft generator and styles.
 - Seed-derived cross-checks: every `approved_amount_inr` in `seed_claims.json`
   reproduces exactly from the D5–D7 math (e.g. CL-0103: 6000×0.5 + 2500×0.75 +
   2000 − 1000 = 5875), which is what gave us confidence in the payout rules.
